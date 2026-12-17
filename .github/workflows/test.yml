@@ -17,11 +17,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
           cache: maven
 
       - name: Sync BappManifest.bmf with pom version
@@ -32,4 +32,4 @@ jobs:
                  BappManifest.bmf
 
       - name: Build and run tests
-        run: mvn -B clean package
+        run: mvn -B clean verify
