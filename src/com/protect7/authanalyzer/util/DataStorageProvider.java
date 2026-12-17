@@ -1,7 +1,5 @@
 package com.protect7.authanalyzer.util;
 
-import java.net.MalformedURLException;
-import java.net.URL;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -9,22 +7,26 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.protect7.authanalyzer.entities.Session;
 import com.protect7.authanalyzer.filter.RequestFilter;
-import burp.BurpExtender;
-import burp.IHttpRequestResponse;
-import burp.IHttpService;
+import burp.AuthAnalyzerExtension;
+import burp.api.montoya.http.HttpService;
+import burp.api.montoya.http.message.HttpRequestResponse;
+import burp.api.montoya.http.message.requests.HttpRequest;
+import burp.api.montoya.http.message.responses.HttpResponse;
 
 public class DataStorageProvider {
 
 	private static final String SITEMAP_HOST = "authanalyzer.storage.local";
 	private static final String SETTINGS_PATH = "/settings";
-	private static final IHttpService HTTPSERVICE = BurpExtender.callbacks.getHelpers().buildHttpService(SITEMAP_HOST, 443, true);
-	
+	private static final HttpService HTTPSERVICE = HttpService.httpService(SITEMAP_HOST, 443, true);
+	private static final String SETTINGS_URL = "https://" + SITEMAP_HOST + SETTINGS_PATH;
+	private static final String PREFIX = SETTINGS_URL;
+
 	public static String getSetupAsJsonString() {
 		JsonArray sessionArray = new JsonArray();
 		for (Session session : CurrentConfig.getCurrentConfig().getSessions()) {
 			Gson gson = new GsonBuilder().setExclusionStrategies(session.getExclusionStrategy()).create();
 			String sessionJsonAsString = gson.toJson(session);
-			JsonObject sessionElement = JsonParser.parseString(sessionJsonAsString).getAsJsonObject();
+			JsonObject sessionElement = new JsonParser().parse(sessionJsonAsString).getAsJsonObject();
 			sessionElement.addProperty("name", session.getName());
 			sessionArray.add(sessionElement);
 		}
@@ -34,89 +36,52 @@ public class DataStorageProvider {
 
 		JsonArray filterArray = new JsonArray();
 		for (RequestFilter filter : CurrentConfig.getCurrentConfig().getRequestFilterList()) {
-			JsonObject filterElement = JsonParser.parseString(filter.toJson()).getAsJsonObject();
+			JsonObject filterElement = new JsonParser().parse(filter.toJson()).getAsJsonObject();
 			filterArray.add(filterElement);
 		}
 		sessionsObject.add("filters", filterArray);
 		return sessionsObject.toString();
 	}
-	
-	public static void saveSetup() {	
-		BurpExtender.callbacks.addToSiteMap(getSettingsMessage());
+
+	public static void saveSetup() {
+		HttpRequestResponse message = getSettingsMessage();
+		if (message != null) {
+			AuthAnalyzerExtension.api.siteMap().add(message);
+		}
 	}
-	
+
 	public static String loadSetup() {
-		IHttpRequestResponse[] messages = BurpExtender.callbacks.getSiteMap(HTTPSERVICE.toString() + SETTINGS_PATH);
-		if(messages.length > 0) {
-			try {
-				String setup = new String(messages[0].getResponse());
-				return setup;
-			}
-			catch (Exception e) {
-				return null;
+		String prefix = PREFIX;
+		for (HttpRequestResponse message : AuthAnalyzerExtension.api.siteMap().requestResponses()) {
+			if (message.request().url().startsWith(prefix)) {
+				try {
+					return new String(message.response().body().getBytes());
+				}
+				catch (Exception e) {
+					return null;
+				}
 			}
 		}
 		return null;
 	}
-	
-	public static void saveMessage(int id, String session, IHttpRequestResponse message) {
-		
+
+	public static void saveMessage(int id, String session, HttpRequestResponse message) {
+
 	}
-	
-	public IHttpRequestResponse loadMessage(int id, String session) {
+
+	public HttpRequestResponse loadMessage(int id, String session) {
 		return null;
 	}
-	
-	private static IHttpRequestResponse getSettingsMessage() {
-		URL url = null;
+
+	private static HttpRequestResponse getSettingsMessage() {
 		try {
-			url = new URL(HTTPSERVICE.getProtocol(), HTTPSERVICE.getHost(), HTTPSERVICE.getPort(), SETTINGS_PATH);
-		} catch (MalformedURLException e) {
+			HttpRequest request = HttpRequest.httpRequestFromUrl(SETTINGS_URL);
+			String responseJson = getSetupAsJsonString();
+			String rawResponse = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n" + responseJson;
+			HttpResponse response = HttpResponse.httpResponse(rawResponse);
+			return HttpRequestResponse.httpRequestResponse(request, response);
+		} catch (Exception e) {
 			return null;
 		}
-		byte[] request = BurpExtender.callbacks.getHelpers().buildHttpRequest(url);
-		IHttpRequestResponse message = new IHttpRequestResponse() {
-			
-			@Override
-			public void setResponse(byte[] message) {}
-			
-			@Override
-			public void setRequest(byte[] message) {}
-			
-			@Override
-			public void setHttpService(IHttpService httpService) {}
-			
-			@Override
-			public void setHighlight(String color) {}
-			
-			@Override
-			public void setComment(String comment) {}
-			
-			@Override
-			public byte[] getResponse() {
-				return getSetupAsJsonString().getBytes();
-			}
-			
-			@Override
-			public byte[] getRequest() {
-				return request;
-			}
-			
-			@Override
-			public IHttpService getHttpService() {
-				return HTTPSERVICE;
-			}
-			
-			@Override
-			public String getHighlight() {
-				return null;
-			}
-			
-			@Override
-			public String getComment() {
-				return null;
-			}
-		};
-		return message;
 	}
 }

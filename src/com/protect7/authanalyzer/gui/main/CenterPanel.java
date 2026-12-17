@@ -51,11 +51,10 @@ import com.protect7.authanalyzer.util.Diff_match_patch;
 import com.protect7.authanalyzer.util.GenericHelper;
 import com.protect7.authanalyzer.util.Diff_match_patch.Diff;
 import com.protect7.authanalyzer.util.Diff_match_patch.LinesToCharsResult;
-import burp.BurpExtender;
-import burp.IHttpRequestResponse;
-import burp.IHttpService;
-import burp.IMessageEditor;
-import burp.IMessageEditorController;
+import burp.AuthAnalyzerExtension;
+import burp.api.montoya.core.ByteArray;
+import burp.api.montoya.http.message.HttpRequestResponse;
+import burp.api.montoya.ui.editor.RawEditor;
 
 public class CenterPanel extends JPanel {
 
@@ -271,7 +270,7 @@ public class CenterPanel extends JPanel {
 	}
 
 	private void loadTableSettings() {
-		String savedSettings = BurpExtender.callbacks.loadExtensionSetting(TABLE_SETTINGS);
+		String savedSettings = AuthAnalyzerExtension.api.persistence().preferences().getString(TABLE_SETTINGS);
 		if (savedSettings != null) {
 			String[] split = savedSettings.split(",");
 			for (String columnAsString : split) {
@@ -417,7 +416,7 @@ public class CenterPanel extends JPanel {
 						JMenuItem repeatRequestItem = new JMenuItem("Repeat Request" + appendix);
 						repeatRequestItem.addActionListener(e -> {
 							Collections.sort(requestResponseList);
-							IHttpRequestResponse[] messages = new IHttpRequestResponse[requestResponseList.size()];
+							HttpRequestResponse[] messages = new HttpRequestResponse[requestResponseList.size()];
 							for (int i=0; i<requestResponseList.size(); i++) {
 								messages[i] = requestResponseList.get(i).getRequestResponse();
 							}
@@ -560,38 +559,27 @@ public class CenterPanel extends JPanel {
 			if (force || (originalRequestResponse != null && selectedId != originalRequestResponse.getId())) {
 				selectedId = originalRequestResponse.getId();
 				boolean compareViewVisible = changeMessageViewButton.getText().equals(BUTTON_TEXT_SINGLE_VIEW);
-				IMessageEditorController controllerOriginal = new CustomIMessageEditorController(
-						originalRequestResponse.getRequestResponse().getHttpService(),
-						originalRequestResponse.getRequestResponse().getRequest(),
-						originalRequestResponse.getRequestResponse().getResponse());
-				IMessageEditor requestMessageEditorOriginal = BurpExtender.callbacks
-						.createMessageEditor(controllerOriginal, false);
-				requestMessageEditorOriginal.setMessage(originalRequestResponse.getRequestResponse().getRequest(),
-						true);
-				tabbedPanel1.setRequestMessage(tabbedPanel1.TITLE_ORIGINAL, requestMessageEditorOriginal.getComponent(),
+				HttpRequestResponse originalRequestResponseHttp = originalRequestResponse.getRequestResponse();
+				RawEditor requestMessageEditorOriginal = AuthAnalyzerExtension.api.userInterface().createRawEditor();
+				requestMessageEditorOriginal.setContents(ByteArray.byteArray(originalRequestResponseHttp.request().toByteArray().getBytes()));
+				tabbedPanel1.setRequestMessage(tabbedPanel1.TITLE_ORIGINAL, requestMessageEditorOriginal.uiComponent(),
 						requestMessageEditorOriginal);
 				if (compareViewVisible) {
-					IMessageEditor requestMessageEditorOriginal2 = BurpExtender.callbacks
-							.createMessageEditor(controllerOriginal, false);
-					requestMessageEditorOriginal2.setMessage(originalRequestResponse.getRequestResponse().getRequest(),
-							true);
+					RawEditor requestMessageEditorOriginal2 = AuthAnalyzerExtension.api.userInterface().createRawEditor();
+					requestMessageEditorOriginal2.setContents(ByteArray.byteArray(originalRequestResponseHttp.request().toByteArray().getBytes()));
 					tabbedPanel2.setRequestMessage(tabbedPanel1.TITLE_ORIGINAL,
-							requestMessageEditorOriginal2.getComponent(), requestMessageEditorOriginal2);
+							requestMessageEditorOriginal2.uiComponent(), requestMessageEditorOriginal2);
 				}
-				if (originalRequestResponse.getRequestResponse().getResponse() != null) {
-					IMessageEditor responseMessageEditorOriginal = BurpExtender.callbacks
-							.createMessageEditor(controllerOriginal, false);
-					responseMessageEditorOriginal.setMessage(originalRequestResponse.getRequestResponse().getResponse(),
-							false);
+				if (originalRequestResponseHttp.response() != null) {
+					RawEditor responseMessageEditorOriginal = AuthAnalyzerExtension.api.userInterface().createRawEditor();
+					responseMessageEditorOriginal.setContents(ByteArray.byteArray(originalRequestResponseHttp.response().toByteArray().getBytes()));
 					tabbedPanel1.setResponseMessage(tabbedPanel1.TITLE_ORIGINAL,
-							responseMessageEditorOriginal.getComponent(), responseMessageEditorOriginal);
+							responseMessageEditorOriginal.uiComponent(), responseMessageEditorOriginal);
 					if (compareViewVisible) {
-						IMessageEditor responseMessageEditorOriginal2 = BurpExtender.callbacks
-								.createMessageEditor(controllerOriginal, false);
-						responseMessageEditorOriginal2
-								.setMessage(originalRequestResponse.getRequestResponse().getResponse(), false);
+						RawEditor responseMessageEditorOriginal2 = AuthAnalyzerExtension.api.userInterface().createRawEditor();
+						responseMessageEditorOriginal2.setContents(ByteArray.byteArray(originalRequestResponseHttp.response().toByteArray().getBytes()));
 						tabbedPanel2.setResponseMessage(tabbedPanel1.TITLE_ORIGINAL,
-								responseMessageEditorOriginal2.getComponent(), responseMessageEditorOriginal2);
+								responseMessageEditorOriginal2.uiComponent(), responseMessageEditorOriginal2);
 					}
 				} else {
 					tabbedPanel1.setResponseMessage(tabbedPanel1.TITLE_ORIGINAL,
@@ -605,36 +593,37 @@ public class CenterPanel extends JPanel {
 				for (Session session : config.getSessions()) {
 					AnalyzerRequestResponse analyzerRequestResponse = session.getRequestResponseMap()
 							.get(originalRequestResponse.getId());
-					IHttpRequestResponse sessionRequestResponse = analyzerRequestResponse.getRequestResponse();
+					HttpRequestResponse sessionRequestResponse = analyzerRequestResponse.getRequestResponse();
 					if (sessionRequestResponse != null) {
-						IMessageEditorController controller = new CustomIMessageEditorController(
-								sessionRequestResponse.getHttpService(), sessionRequestResponse.getRequest(),
-								sessionRequestResponse.getResponse());
-
-						IMessageEditor requestMessageEditor = BurpExtender.callbacks.createMessageEditor(controller,
-								false);
-						requestMessageEditor.setMessage(sessionRequestResponse.getRequest(), true);
-						tabbedPanel1.setRequestMessage(session.getName(), requestMessageEditor.getComponent(),
+						RawEditor requestMessageEditor = AuthAnalyzerExtension.api.userInterface().createRawEditor();
+						requestMessageEditor.setContents(ByteArray.byteArray(sessionRequestResponse.request().toByteArray().getBytes()));
+						tabbedPanel1.setRequestMessage(session.getName(), requestMessageEditor.uiComponent(),
 								requestMessageEditor);
 						if (compareViewVisible) {
-							IMessageEditor requestMessageEditor2 = BurpExtender.callbacks
-									.createMessageEditor(controller, false);
-							requestMessageEditor2.setMessage(sessionRequestResponse.getRequest(), true);
-							tabbedPanel2.setRequestMessage(session.getName(), requestMessageEditor2.getComponent(),
+							RawEditor requestMessageEditor2 = AuthAnalyzerExtension.api.userInterface().createRawEditor();
+							requestMessageEditor2.setContents(ByteArray.byteArray(sessionRequestResponse.request().toByteArray().getBytes()));
+							tabbedPanel2.setRequestMessage(session.getName(), requestMessageEditor2.uiComponent(),
 									requestMessageEditor2);
 						}
 
-						IMessageEditor responseMessageEditor = BurpExtender.callbacks.createMessageEditor(controller,
-								false);
-						responseMessageEditor.setMessage(sessionRequestResponse.getResponse(), false);
-						tabbedPanel1.setResponseMessage(session.getName(), responseMessageEditor.getComponent(),
-								responseMessageEditor);
-						if (compareViewVisible) {
-							IMessageEditor responseMessageEditor2 = BurpExtender.callbacks
-									.createMessageEditor(controller, false);
-							responseMessageEditor2.setMessage(sessionRequestResponse.getResponse(), false);
-							tabbedPanel2.setResponseMessage(session.getName(), responseMessageEditor2.getComponent(),
-									responseMessageEditor2);
+						if (sessionRequestResponse.response() != null) {
+							RawEditor responseMessageEditor = AuthAnalyzerExtension.api.userInterface().createRawEditor();
+							responseMessageEditor.setContents(ByteArray.byteArray(sessionRequestResponse.response().toByteArray().getBytes()));
+							tabbedPanel1.setResponseMessage(session.getName(), responseMessageEditor.uiComponent(),
+									responseMessageEditor);
+							if (compareViewVisible) {
+								RawEditor responseMessageEditor2 = AuthAnalyzerExtension.api.userInterface().createRawEditor();
+								responseMessageEditor2.setContents(ByteArray.byteArray(sessionRequestResponse.response().toByteArray().getBytes()));
+								tabbedPanel2.setResponseMessage(session.getName(), responseMessageEditor2.uiComponent(),
+										responseMessageEditor2);
+							}
+						} else {
+							tabbedPanel1.setResponseMessage(session.getName(),
+									getMessageViewLabel(analyzerRequestResponse.getInfoText()), null);
+							if (compareViewVisible) {
+								tabbedPanel2.setResponseMessage(session.getName(),
+											getMessageViewLabel(analyzerRequestResponse.getInfoText()), null);
+							}
 						}
 					} else {
 						tabbedPanel1.setRequestMessage(session.getName(),
@@ -754,34 +743,7 @@ public class CenterPanel extends JPanel {
 		}
 		JOptionPane.showConfirmDialog(parent, inputPanel, "Show / Hide Columns", JOptionPane.CLOSED_OPTION);
 		String saveString = columnSet.toString().replaceAll(" ", "").replace("[", "").replace("]", "");
-		BurpExtender.callbacks.saveExtensionSetting(TABLE_SETTINGS, saveString);
+		AuthAnalyzerExtension.api.persistence().preferences().setString(TABLE_SETTINGS, saveString);
 	}
 
-	private class CustomIMessageEditorController implements IMessageEditorController {
-
-		private final IHttpService httpService;
-		private final byte[] request;
-		private final byte[] response;
-
-		public CustomIMessageEditorController(IHttpService httpService, byte[] request, byte[] response) {
-			this.httpService = httpService;
-			this.request = request;
-			this.response = response;
-		}
-
-		@Override
-		public IHttpService getHttpService() {
-			return httpService;
-		}
-
-		@Override
-		public byte[] getRequest() {
-			return request;
-		}
-
-		@Override
-		public byte[] getResponse() {
-			return response;
-		}
-	}
 }

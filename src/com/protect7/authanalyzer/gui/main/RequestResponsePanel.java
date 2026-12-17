@@ -7,7 +7,7 @@ import javax.swing.JTabbedPane;
 
 import com.protect7.authanalyzer.entities.Session;
 import com.protect7.authanalyzer.util.CurrentConfig;
-import burp.IMessageEditor;
+import burp.api.montoya.ui.editor.RawEditor;
 
 public class RequestResponsePanel extends JTabbedPane {
 	
@@ -50,13 +50,13 @@ public class RequestResponsePanel extends JTabbedPane {
 		}
 	}
 	
-	public void setRequestMessage(String sessionName, Component component, IMessageEditor messageEditor) {
+	public void setRequestMessage(String sessionName, Component component, RawEditor messageEditor) {
 		if(sessionTabbedPaneMap.containsKey(sessionName)) {
 			sessionTabbedPaneMap.get(sessionName).setRequestMessage(component, messageEditor);
 		}
 	}
 	
-	public void setResponseMessage(String sessionName, Component component, IMessageEditor messageEditor) {
+	public void setResponseMessage(String sessionName, Component component, RawEditor messageEditor) {
 		if(sessionTabbedPaneMap.containsKey(sessionName)) {
 			sessionTabbedPaneMap.get(sessionName).setResponseMessage(component, messageEditor);
 		}
@@ -104,8 +104,8 @@ public class RequestResponsePanel extends JTabbedPane {
 		private static final long serialVersionUID = -4100725845615986632L;
 		private final String TITLE_REQUEST = "Request";
 		private final String TITLE_RESPONSE = "Response";
-		private IMessageEditor requestMessageEditor = null;
-		private IMessageEditor responseMessageEditor = null;
+		private RawEditor requestMessageEditor = null;
+		private RawEditor responseMessageEditor = null;
 		
 		public SessionTabbedPane(String name) {
 			add(TITLE_REQUEST, new JPanel());
@@ -116,12 +116,12 @@ public class RequestResponsePanel extends JTabbedPane {
 			});
 		}
 		
-		public void setRequestMessage(Component component, IMessageEditor messageEditor) {
+		public void setRequestMessage(Component component, RawEditor messageEditor) {
 			requestMessageEditor = messageEditor;
 			setComponentAt(0, component);
 		}
 		
-		public void setResponseMessage(Component component, IMessageEditor messageEditor) {
+		public void setResponseMessage(Component component, RawEditor messageEditor) {
 			responseMessageEditor = messageEditor;
 			setComponentAt(1, component);
 		}
@@ -129,12 +129,12 @@ public class RequestResponsePanel extends JTabbedPane {
 		public String getCurrentMessageString() {
 			if(getSelectedIndex() == 0) {
 				if(requestMessageEditor != null) {
-					return new String(requestMessageEditor.getMessage());
+					return new String(requestMessageEditor.getContents().getBytes());
 				}
 			}
 			if(getSelectedIndex() == 1) {
 				if(responseMessageEditor != null) {
-					return new String(responseMessageEditor.getMessage());
+					return new String(responseMessageEditor.getContents().getBytes());
 				}
 			}
 			return null;

@@ -1,5 +1,6 @@
 package com.protect7.authanalyzer.controller;
 
+import java.awt.Component;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -13,11 +14,12 @@ import com.protect7.authanalyzer.gui.main.ConfigurationPanel;
 import com.protect7.authanalyzer.util.ExtractionHelper;
 import com.protect7.authanalyzer.util.GenericHelper;
 import com.protect7.authanalyzer.util.Globals;
-import burp.IContextMenuFactory;
-import burp.IContextMenuInvocation;
-import burp.IHttpRequestResponse;
+import burp.api.montoya.http.message.HttpRequestResponse;
+import burp.api.montoya.ui.contextmenu.ContextMenuEvent;
+import burp.api.montoya.ui.contextmenu.ContextMenuItemsProvider;
+import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
 
-public class ContextMenuController implements IContextMenuFactory {
+public class ContextMenuController implements ContextMenuItemsProvider {
 
 	private final ConfigurationPanel configurationPanel;
 	private static final int MAX_CHAR_AMOUNT = 60;
@@ -30,45 +32,42 @@ public class ContextMenuController implements IContextMenuFactory {
 	}
 
 	@Override
-	public List<JMenuItem> createMenuItems(IContextMenuInvocation invocation) {
-		List<JMenuItem> menuItems = new ArrayList<JMenuItem>();
+	public List<Component> provideMenuItems(ContextMenuEvent event) {
+		List<Component> menuItems = new ArrayList<Component>();
 		JMenu authAnalyzerMenu = new JMenu(Globals.EXTENSION_NAME);
-		int[] selection = invocation.getSelectionBounds();
-		byte iContext = invocation.getInvocationContext();
-		if(invocation.getSelectedMessages() != null && invocation.getSelectedMessages().length > 0) {
+
+		List<HttpRequestResponse> selectedMessages = event.selectedRequestResponses();
+		MessageEditorHttpRequestResponse editorSelection = event.messageEditorRequestResponse().orElse(null);
+
+		if(selectedMessages != null && !selectedMessages.isEmpty()) {
 			// Set Repeat Request Menu
-			addRepeatRequestMenu(authAnalyzerMenu, invocation);
-			if(invocation.getSelectedMessages().length > 1) {
-				addRepeatWithOptionsMenu(authAnalyzerMenu, invocation);
+			addRepeatRequestMenu(authAnalyzerMenu, selectedMessages);
+			if(selectedMessages.size() > 1) {
+				addRepeatWithOptionsMenu(authAnalyzerMenu, selectedMessages);
 			}
 			authAnalyzerMenu.addSeparator();
 			// Set Token Auto Add Menu
-			addAutoSetTokenMenu(authAnalyzerMenu, invocation);
+			addAutoSetTokenMenu(authAnalyzerMenu, selectedMessages);
 		}
-		if (selection != null && selection[0] != selection[1]) {
-			if (iContext == IContextMenuInvocation.CONTEXT_MESSAGE_EDITOR_REQUEST
-					|| iContext == IContextMenuInvocation.CONTEXT_MESSAGE_VIEWER_REQUEST) {
+
+		int selectionStart = -1;
+		int selectionEnd = -1;
+		MessageEditorHttpRequestResponse.SelectionContext selectionContext = null;
+		HttpRequestResponse selectionMessage = null;
+		if (editorSelection != null && editorSelection.selectionOffsets().isPresent()) {
+			selectionContext = editorSelection.selectionContext();
+			selectionStart = editorSelection.selectionOffsets().get().startIndexInclusive();
+			selectionEnd = editorSelection.selectionOffsets().get().endIndexExclusive();
+			selectionMessage = editorSelection.requestResponse();
+		}
+		if (selectionStart != -1 && selectionStart != selectionEnd) {
+			if (selectionContext == MessageEditorHttpRequestResponse.SelectionContext.REQUEST) {
 				authAnalyzerMenu.addSeparator();
-				IHttpRequestResponse message = invocation.getSelectedMessages()[0];
-				if (message.getRequest() == null) {
-					return menuItems;
-				}
-				String selectedText = new String(Arrays.copyOfRange(message.getRequest(), selection[0], selection[1]));
-				if (isHeader(selectedText)) {
-					// Set header menu
-					addHeaderMenu(authAnalyzerMenu, selectedText);
-				}
-				else {
-					// Token Name
-					addTokenNameMenu(authAnalyzerMenu, selectedText);
-					// Static Token Value
-					addTokenStaticValueMenu(authAnalyzerMenu, selectedText);
-				}
-			} else if (iContext == IContextMenuInvocation.CONTEXT_MESSAGE_EDITOR_RESPONSE
-					|| iContext == IContextMenuInvocation.CONTEXT_MESSAGE_VIEWER_RESPONSE) {
+				httpRequestResponseRequest(authAnalyzerMenu, selectionMessage, selectionStart, selectionEnd);
+			} else if (selectionContext == MessageEditorHttpRequestResponse.SelectionContext.RESPONSE) {
 				authAnalyzerMenu.addSeparator();
-				IHttpRequestResponse message = invocation.getSelectedMessages()[0];
-				String selectedText = new String(Arrays.copyOfRange(message.getResponse(), selection[0], selection[1]));
+				String selectedText = new String(Arrays.copyOfRange(selectionMessage.response().toByteArray().getBytes(),
+						selectionStart, selectionEnd));
 				// Token Name (for e.g. Session Cookie)
 				addTokenNameMenu(authAnalyzerMenu, selectedText);
 				// Set Token Extract Field Name
@@ -76,7 +75,8 @@ public class ContextMenuController implements IContextMenuFactory {
 				// Set Static Token Value
 				addTokenStaticValueMenu(authAnalyzerMenu, selectedText);
 				// Set From To String. Only show menu if no line feed is selected
-				addTokenFromToExtractMenu(authAnalyzerMenu, selectedText, selection, message.getResponse());
+				addTokenFromToExtractMenu(authAnalyzerMenu, selectedText, selectionStart, selectionEnd,
+						selectionMessage.response().toByteArray().getBytes());
 			}
 		}
 		if(authAnalyzerMenu.getItemCount() > 0) {
@@ -84,7 +84,25 @@ public class ContextMenuController implements IContextMenuFactory {
 		}
 		return menuItems;
 	}
-	
+
+	private void httpRequestResponseRequest(JMenu authAnalyzerMenu, HttpRequestResponse message, int selectionStart, int selectionEnd) {
+		if (message == null || message.request() == null) {
+			return;
+		}
+		String selectedText = new String(Arrays.copyOfRange(message.request().toByteArray().getBytes(),
+				selectionStart, selectionEnd));
+		if (isHeader(selectedText)) {
+			// Set header menu
+			addHeaderMenu(authAnalyzerMenu, selectedText);
+		}
+		else {
+			// Token Name
+			addTokenNameMenu(authAnalyzerMenu, selectedText);
+			// Static Token Value
+			addTokenStaticValueMenu(authAnalyzerMenu, selectedText);
+		}
+	}
+
 	private boolean isHeader(String selectedText) {
 		String[] selectedTextLines = selectedText.replace("\r", "").split("\n");
 		for (String line : selectedTextLines) {
@@ -94,34 +112,35 @@ public class ContextMenuController implements IContextMenuFactory {
 		}
 		return true;
 	}
-	
-	private void addRepeatRequestMenu(JMenu authAnalyzerMenu, IContextMenuInvocation invocation) {
+
+	private void addRepeatRequestMenu(JMenu authAnalyzerMenu, List<HttpRequestResponse> messages) {
 		JMenuItem repeatRequests;
-		if(invocation.getSelectedMessages().length == 1) {
+		if(messages.size() == 1) {
 			repeatRequests = new JMenuItem("Repeat Request (1)");
 		}
 		else {
-			repeatRequests = new JMenuItem("Repeat All Requests (" + invocation.getSelectedMessages().length + ")");
+			repeatRequests = new JMenuItem("Repeat All Requests (" + messages.size() + ")");
 		}
 		repeatRequests.addActionListener(e -> {
-			GenericHelper.repeatRequests(invocation.getSelectedMessages(), configurationPanel);
+			GenericHelper.repeatRequests(messages.toArray(new HttpRequestResponse[messages.size()]), configurationPanel);
 		});
-		authAnalyzerMenu.add(repeatRequests);	
-	}
-	
-	private void addRepeatWithOptionsMenu(JMenu authAnalyzerMenu, IContextMenuInvocation invocation) {
-		JMenuItem repeatRequests = new JMenuItem("Repeat Requests with Filter Options");
-		repeatRequests.addActionListener(e1 -> new RepeatRequestFilterDialog(authAnalyzerMenu, configurationPanel, invocation.getSelectedMessages()));
 		authAnalyzerMenu.add(repeatRequests);
 	}
-	
-	private void addAutoSetTokenMenu(JMenu authAnalyzerMenu, IContextMenuInvocation invocation) {
+
+	private void addRepeatWithOptionsMenu(JMenu authAnalyzerMenu, List<HttpRequestResponse> messages) {
+		JMenuItem repeatRequests = new JMenuItem("Repeat Requests with Filter Options");
+		repeatRequests.addActionListener(e1 -> new RepeatRequestFilterDialog(authAnalyzerMenu, configurationPanel,
+				messages.toArray(new HttpRequestResponse[messages.size()])));
+		authAnalyzerMenu.add(repeatRequests);
+	}
+
+	private void addAutoSetTokenMenu(JMenu authAnalyzerMenu, List<HttpRequestResponse> messages) {
 		JMenu autoSetParams = new JMenu("Set Parameters Automatically");
 		for (String sessionName : configurationPanel.getSessionNames()) {
 			JMenuItem sessionItem = new JMenuItem("Session: " + sessionName);
 			sessionItem.addActionListener(e -> {
 				ArrayList<Token> tokens = ExtractionHelper
-						.extractTokensFromMessages(invocation.getSelectedMessages());
+						.extractTokensFromMessages(messages.toArray(new HttpRequestResponse[messages.size()]));
 				for (Token token : tokens) {
 					configurationPanel.getSessionPanelByName(sessionName).addToken(token);
 				}
@@ -134,7 +153,7 @@ public class ContextMenuController implements IContextMenuFactory {
 		final String newSessionName = getNewSessionName();
 		newSessionItem.addActionListener(e -> {
 			SessionPanel sessionPanel = configurationPanel.createSession(newSessionName, "");
-			ArrayList<Token> tokens = ExtractionHelper.extractTokensFromMessages(invocation.getSelectedMessages());
+			ArrayList<Token> tokens = ExtractionHelper.extractTokensFromMessages(messages.toArray(new HttpRequestResponse[messages.size()]));
 			for (Token token : tokens) {
 				sessionPanel.addToken(token);
 			}
@@ -144,7 +163,7 @@ public class ContextMenuController implements IContextMenuFactory {
 		autoSetParams.add(newSessionItem);
 		authAnalyzerMenu.add(autoSetParams);
 	}
-	
+
 	private void addHeaderMenu(JMenu authAnalyzerMenu, String selectedText) {
 		JMenu setHeaderMenu = new JMenu("Set Header");
 		authAnalyzerMenu.add(setHeaderMenu);
@@ -218,12 +237,11 @@ public class ContextMenuController implements IContextMenuFactory {
 			}
 		});
 		newSession.add(newToken);
-		tokenNameMenu.addSeparator();
 		tokenNameMenu.add(newSession);
 	}
-	
+
 	private void addTokenStaticValueMenu(JMenu authAnalyzerMenu, String selectedText) {
-		JMenu tokenStaticValueMenu = new JMenu("Set as Static Parameter Value");
+		JMenu tokenStaticValueMenu = new JMenu("Set Static Value");
 		for (String sessionName : configurationPanel.getSessionNames()) {
 			JMenu sessionItem = new JMenu("Session: " + sessionName);
 			for (TokenPanel tokenPanel : configurationPanel.getSessionPanelByName(sessionName)
@@ -244,7 +262,7 @@ public class ContextMenuController implements IContextMenuFactory {
 			authAnalyzerMenu.add(tokenStaticValueMenu);
 		}
 	}
-	
+
 	private void addTokenExtractFieldNameMenu(JMenu authAnalyzerMenu, String selectedText) {
 		JMenu tokenExtractFieldName = new JMenu("Set as Extract Field Name");
 		for (String sessionName : configurationPanel.getSessionNames()) {
@@ -267,8 +285,8 @@ public class ContextMenuController implements IContextMenuFactory {
 			authAnalyzerMenu.add(tokenExtractFieldName);
 		}
 	}
-	
-	private void addTokenFromToExtractMenu(JMenu authAnalyzerMenu, String selectedText, int[] selection, byte[] response) {
+
+	private void addTokenFromToExtractMenu(JMenu authAnalyzerMenu, String selectedText, int selectionStart, int selectionEnd, byte[] response) {
 		if (selectedText.split("\n").length == 1) {
 			JMenu tokenFromToValueMenu = new JMenu("Set as From-To Extract");
 			for (String sessionName : configurationPanel.getSessionNames()) {
@@ -278,8 +296,8 @@ public class ContextMenuController implements IContextMenuFactory {
 					JMenuItem tokenItem = new JMenuItem("Parameter: " + tokenPanel.getTokenName());
 					tokenItem.addActionListener(e -> {
 						String responseAsString = new String(response);
-						tokenPanel.setFromToString(getFromString(responseAsString, selection[0]),
-								getToString(responseAsString, selection[1]));
+						tokenPanel.setFromToString(getFromString(responseAsString, selectionStart),
+								getToString(responseAsString, selectionEnd));
 						configurationPanel.setSelectedSession(sessionName);
 						GenericHelper.animateBurpExtensionTab();
 					});

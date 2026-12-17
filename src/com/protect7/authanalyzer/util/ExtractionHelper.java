@@ -23,41 +23,63 @@ import com.protect7.authanalyzer.entities.FromToExtractLocation;
 import com.protect7.authanalyzer.entities.Token;
 import com.protect7.authanalyzer.entities.TokenBuilder;
 import com.protect7.authanalyzer.entities.TokenLocation;
-import burp.BurpExtender;
-import burp.ICookie;
-import burp.IHttpRequestResponse;
-import burp.IParameter;
-import burp.IRequestInfo;
-import burp.IResponseInfo;
+import burp.AuthAnalyzerExtension;
+import burp.api.montoya.http.message.MimeType;
+import burp.api.montoya.http.message.Cookie;
+import burp.api.montoya.http.message.HttpRequestResponse;
+import burp.api.montoya.http.message.params.ParsedHttpParameter;
+import burp.api.montoya.http.message.params.HttpParameterType;
+import burp.api.montoya.http.message.requests.HttpRequest;
+import burp.api.montoya.http.message.responses.HttpResponse;
 
 public class ExtractionHelper {
 
-	public static boolean extractCurrentTokenValue(byte[] sessionResponse, IResponseInfo sessionResponseInfo, Token token) {
+	private static final String[] MIME_LABEL_MAP_KEYS = {
+			"HTML", "JSON", "XML", "TEXT", "SCRIPT", "CSS"
+	};
+
+	private static String mimeTypeLabel(MimeType mimeType) {
+		if (mimeType == null) {
+			return "";
+		}
+		switch (mimeType) {
+		case HTML: return "HTML";
+		case JSON: return "JSON";
+		case XML: return "XML";
+		case PLAIN_TEXT: return "TEXT";
+		case SCRIPT: return "SCRIPT";
+		case CSS: return "CSS";
+		default: return mimeType.name();
+		}
+	}
+
+	public static boolean extractCurrentTokenValue(HttpResponse response, Token token) {
 		if(token.doAutoExtractAtLocation(AutoExtractLocation.COOKIE)) {
-			for (ICookie cookie : sessionResponseInfo.getCookies()) {
-				if (cookie.getName().equals(token.getExtractName())) {
-					token.setValue(cookie.getValue());
+			for (Cookie cookie : response.cookies()) {
+				if (cookie.name().equals(token.getExtractName())) {
+					token.setValue(cookie.value());
 					return true;
 				}
 			}
 		}
-		if (token.doAutoExtractAtLocation(AutoExtractLocation.HTML) && (sessionResponseInfo.getStatedMimeType().equals("HTML")
-				|| sessionResponseInfo.getInferredMimeType().equals("HTML"))) {
+		String statedMimeLabel = mimeTypeLabel(response.statedMimeType());
+		String inferredMimeLabel = mimeTypeLabel(response.inferredMimeType());
+		if (token.doAutoExtractAtLocation(AutoExtractLocation.HTML) && (statedMimeLabel.equals("HTML")
+				|| inferredMimeLabel.equals("HTML"))) {
 			try {
-				String bodyAsString = new String(Arrays.copyOfRange(sessionResponse,
-						sessionResponseInfo.getBodyOffset(), sessionResponse.length));
+				String bodyAsString = response.bodyToString();
 				String value = getTokenValueFromInputField(bodyAsString, token.getExtractName());
 				if (value != null) {
 					token.setValue(value);
 					return true;
 				}
 			} catch (Exception e) {
-				BurpExtender.callbacks.printError("Can not parse HTML Response. Error Message: " + e.getMessage());
+				AuthAnalyzerExtension.api.logging().logToError("Can not parse HTML Response. Error Message: " + e.getMessage());
 			}
 		}
-		if (token.doAutoExtractAtLocation(AutoExtractLocation.JSON) && (sessionResponseInfo.getStatedMimeType().equals("JSON")
-				|| sessionResponseInfo.getInferredMimeType().equals("JSON"))) {
-			JsonElement jsonElement = getBodyAsJson(sessionResponse, sessionResponseInfo);
+		if (token.doAutoExtractAtLocation(AutoExtractLocation.JSON) && (statedMimeLabel.equals("JSON")
+				|| inferredMimeLabel.equals("JSON"))) {
+			JsonElement jsonElement = getBodyAsJson(response);
 			if(jsonElement != null) {
 				String value = getJsonTokenValue(jsonElement, token);
 				if (value != null) {
@@ -85,32 +107,35 @@ public class ExtractionHelper {
 		return null;
 	}
 
-	public static boolean extractTokenWithFromToString(byte[] sessionResponse, IResponseInfo responseInfo, Token token) {
+	public static boolean extractTokenWithFromToString(HttpResponse response, Token token) {
 		try {
 			boolean doExtract = token.doFromToExtractAtLocation(FromToExtractLocation.ALL);
 			for(FromToExtractLocation locationType : FromToExtractLocation.values()) {
 				if(locationType != FromToExtractLocation.ALL && locationType != FromToExtractLocation.HEADER && locationType != FromToExtractLocation.BODY) {
-					if (token.doFromToExtractAtLocation(locationType) && (responseInfo.getStatedMimeType().toUpperCase().equals(locationType.toString())
-							|| responseInfo.getInferredMimeType().toUpperCase().equals(locationType.toString()))) {
+					String statedLabel = mimeTypeLabel(response.statedMimeType());
+					String inferredLabel = mimeTypeLabel(response.inferredMimeType());
+					if (token.doFromToExtractAtLocation(locationType) && (statedLabel.toUpperCase().equals(locationType.toString())
+							|| inferredLabel.toUpperCase().equals(locationType.toString()))) {
 						doExtract = true;
 						break;
 					}
 				}
 			}
 			//Do extract per default if stated and interfered MIME Type can not be evaluated (e.g. redirect response without body content)
-			if(responseInfo.getInferredMimeType().equals("") && responseInfo.getStatedMimeType().equals("")) {
+			if(response.inferredMimeType() == MimeType.NONE && response.statedMimeType() == MimeType.NONE) {
 				doExtract = true;
 			}
 			if(doExtract) {
 				String responseAsString = null;
+				byte[] raw = response.toByteArray().getBytes();
 				if(token.doFromToExtractAtLocation(FromToExtractLocation.HEADER) && token.doFromToExtractAtLocation(FromToExtractLocation.BODY)) {
-					responseAsString = new String(sessionResponse);
+					responseAsString = new String(raw);
 				}
 				else if(token.doFromToExtractAtLocation(FromToExtractLocation.HEADER) && !token.doFromToExtractAtLocation(FromToExtractLocation.BODY)) {
-					responseAsString = new String(Arrays.copyOfRange(sessionResponse, 0, responseInfo.getBodyOffset()));
+					responseAsString = new String(Arrays.copyOfRange(raw, 0, response.bodyOffset()));
 				}
 				else if(!token.doFromToExtractAtLocation(FromToExtractLocation.HEADER) && token.doFromToExtractAtLocation(FromToExtractLocation.BODY)) {
-					responseAsString = new String(Arrays.copyOfRange(sessionResponse, responseInfo.getBodyOffset(), sessionResponse.length));
+					responseAsString = new String(Arrays.copyOfRange(raw, response.bodyOffset(), raw.length));
 				}
 				if(responseAsString != null) {
 					int beginIndex = responseAsString.indexOf(token.getGrepFromString());
@@ -134,11 +159,11 @@ public class ExtractionHelper {
 				}
 			}
 		} catch (Exception e) {
-			BurpExtender.callbacks.printError("Can not extract from to value. Error Message: " + e.getMessage());
+			AuthAnalyzerExtension.api.logging().logToError("Can not extract from to value. Error Message: " + e.getMessage());
 		}
 		return false;
 	}
-	
+
 	private static String getJsonTokenValue(JsonElement jsonElement, Token token) {
 		if (jsonElement.isJsonObject()) {
 			JsonObject jsonObject = jsonElement.getAsJsonObject();
@@ -162,74 +187,72 @@ public class ExtractionHelper {
 		}
 		return null;
 	}
-	
-	private static JsonElement getBodyAsJson(byte[] response, IResponseInfo responseInfo) {
+
+	private static JsonElement getBodyAsJson(HttpResponse response) {
 		try {
-			String bodyAsString = new String(Arrays.copyOfRange(response,
-					responseInfo.getBodyOffset(), response.length));
+			String bodyAsString = response.bodyToString();
 			JsonReader reader = new JsonReader(new StringReader(bodyAsString));
 			reader.setLenient(true);
-			JsonElement jsonElement = JsonParser.parseReader(reader);
+			JsonElement jsonElement = new JsonParser().parse(reader);
 			return jsonElement;
 		} catch (Exception e) {
-			BurpExtender.callbacks.printError("Can not parse JSON Response. Error Message: " + e.getMessage());
+			AuthAnalyzerExtension.api.logging().logToError("Can not parse JSON Response. Error Message: " + e.getMessage());
 		}
 		return null;
 	}
-	
-	public static ArrayList<Token> extractTokensFromMessages(IHttpRequestResponse[] messages) {
+
+	public static ArrayList<Token> extractTokensFromMessages(HttpRequestResponse[] messages) {
 		HashMap<String, Token> tokenMap = new HashMap<String, Token>();
 		String[] staticPatterns = Setting.getValueAsArray(Setting.Item.AUTOSET_PARAM_STATIC_PATTERNS);
 		String[] dynamicPatterns = Setting.getValueAsArray(Setting.Item.AUTOSET_PARAM_DYNAMIC_PATTERNS);
-		for(IHttpRequestResponse message : messages) {
-			if(message.getRequest() != null) {
-				IRequestInfo requestInfo = BurpExtender.callbacks.getHelpers().analyzeRequest(message.getRequest());
-				for(IParameter param : requestInfo.getParameters()) {
+		for(HttpRequestResponse message : messages) {
+			if(message.request() != null) {
+				HttpRequest request = message.request();
+				for(ParsedHttpParameter param : request.parameters()) {
 					boolean process = false;
 					boolean isDynamic = false;
 					for(String pattern : staticPatterns) {
-						if(param.getName().toLowerCase().contains(pattern)) {
+						if(param.name().toLowerCase().contains(pattern)) {
 							process = true;
 							break;
 						}
 					}
 					for(String pattern : dynamicPatterns) {
-						if(param.getName().toLowerCase().contains(pattern)) {
-							process = true;
+						if(param.name().toLowerCase().contains(pattern)) {
 							isDynamic = true;
 							break;
 						}
 					}
-					if(process) {
+					if(process || isDynamic) {
 						boolean autoExtract = isDynamic;
-						if(tokenMap.containsKey(param.getName())) {
-							autoExtract = tokenMap.get(param.getName()).isAutoExtract();
+						if(tokenMap.containsKey(param.name())) {
+							autoExtract = tokenMap.get(param.name()).isAutoExtract();
 						}
 						Token token = null;
 						String urlDecodedName;
 						try {
-							urlDecodedName = URLDecoder.decode(param.getName(), StandardCharsets.UTF_8.toString());
+							urlDecodedName = URLDecoder.decode(param.name(), StandardCharsets.UTF_8.toString());
 						} catch (UnsupportedEncodingException e) {
-							urlDecodedName = param.getName();
+							urlDecodedName = param.name();
 						}
 						String urlDecodedValue;
 						try {
-							urlDecodedValue = URLDecoder.decode(param.getValue(), StandardCharsets.UTF_8.toString());
+							urlDecodedValue = URLDecoder.decode(param.value(), StandardCharsets.UTF_8.toString());
 						} catch (UnsupportedEncodingException e) {
-							urlDecodedValue = param.getValue();
+							urlDecodedValue = param.value();
 						}
-						if(param.getType() == IParameter.PARAM_COOKIE) {
+						if(param.type() == HttpParameterType.COOKIE) {
 							// Create Token with dynamic value
 							token = new TokenBuilder()
 									.setName(urlDecodedName)
 									.setTokenLocationSet(EnumSet.of(TokenLocation.COOKIE))
 									.setAutoExtractLocationSet(EnumSet.of(AutoExtractLocation.COOKIE))
-									.setValue(param.getValue())
-									.setExtractName(param.getName())
+									.setValue(param.value())
+									.setExtractName(param.name())
 									.setIsAutoExtract(true)
 									.build();
 						}
-						if(param.getType() == IParameter.PARAM_URL) {
+						if(param.type() == HttpParameterType.URL) {
 							// Create Token with static value
 							token = new TokenBuilder()
 									.setName(urlDecodedName)
@@ -241,7 +264,7 @@ public class ExtractionHelper {
 									.setIsStaticValue(!autoExtract)
 									.build();
 						}
-						if(param.getType() == IParameter.PARAM_BODY) {
+						if(param.type() == HttpParameterType.BODY) {
 							// Create Token with static value
 							token = new TokenBuilder()
 									.setName(urlDecodedName)
@@ -253,7 +276,7 @@ public class ExtractionHelper {
 									.setIsStaticValue(!autoExtract)
 									.build();
 						}
-						if(param.getType() == IParameter.PARAM_JSON) {
+						if(param.type() == HttpParameterType.JSON) {
 							token = new TokenBuilder()
 									.setName(urlDecodedName)
 									.setTokenLocationSet(EnumSet.of(TokenLocation.JSON))
@@ -270,20 +293,20 @@ public class ExtractionHelper {
 					}
 				}
 			}
-			if(message.getResponse() != null) {
-				IResponseInfo responseInfo = BurpExtender.callbacks.getHelpers().analyzeResponse(message.getResponse());
-				for(ICookie cookie : responseInfo.getCookies()) {
+			if(message.response() != null) {
+				HttpResponse response = message.response();
+				for(Cookie cookie : response.cookies()) {
 					Token token = new TokenBuilder()
-							.setName(cookie.getName())
+							.setName(cookie.name())
 							.setTokenLocationSet(EnumSet.of(TokenLocation.COOKIE))
 							.setAutoExtractLocationSet(EnumSet.of(AutoExtractLocation.COOKIE))
-							.setExtractName(cookie.getName())
+							.setExtractName(cookie.name())
 							.setIsAutoExtract(true)
 							.build();
 					tokenMap.put(token.getName(), token);
 				}
-				if(responseInfo.getStatedMimeType().equals("JSON")	|| responseInfo.getInferredMimeType().equals("JSON")) {
-					JsonElement jsonElement = getBodyAsJson(message.getResponse(), responseInfo);
+				if(response.statedMimeType() == MimeType.JSON || response.inferredMimeType() == MimeType.JSON) {
+					JsonElement jsonElement = getBodyAsJson(response);
 					if(jsonElement != null) {
 						createTokensFromJson(jsonElement, tokenMap);
 					}
@@ -294,7 +317,7 @@ public class ExtractionHelper {
 		tokenList.sort(Comparator.comparing(Token::sortString));
 		return tokenList;
 	}
-	
+
 	private static void createTokensFromJson(JsonElement jsonElement, HashMap<String, Token> tokenMap) {
 		if (jsonElement.isJsonObject()) {
 			JsonObject jsonObject = jsonElement.getAsJsonObject();

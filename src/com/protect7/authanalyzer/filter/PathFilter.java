@@ -1,8 +1,8 @@
 package com.protect7.authanalyzer.filter;
 
-import burp.IBurpExtenderCallbacks;
-import burp.IRequestInfo;
-import burp.IResponseInfo;
+import burp.api.montoya.core.ToolType;
+import burp.api.montoya.http.message.requests.HttpRequest;
+import burp.api.montoya.http.message.responses.HttpResponse;
 
 public class PathFilter extends RequestFilter {
 
@@ -12,9 +12,9 @@ public class PathFilter extends RequestFilter {
 	}
 
 	@Override
-	public boolean filterRequest(IBurpExtenderCallbacks callbacks, int toolFlag, IRequestInfo requestInfo, IResponseInfo responseInfo) {
-		if(onOffButton.isSelected() && requestInfo.getUrl().getPath() != null) {		
-			String url = requestInfo.getUrl().getPath().toString().toLowerCase();	
+	public boolean filterRequest(ToolType toolType, HttpRequest request, HttpResponse response) {
+		if(onOffButton.isSelected() && request.pathWithoutQuery() != null) {
+			String url = request.pathWithoutQuery().toLowerCase();
 			for(String stringLiteral : stringLiterals) {
 				if(url.contains(stringLiteral.toLowerCase()) && !stringLiteral.trim().equals("")) {
 					incrementFiltered();
@@ -24,7 +24,7 @@ public class PathFilter extends RequestFilter {
 		}
 		return false;
 	}
-	
+
 	@Override
 	public boolean hasStringLiterals() {
 		return true;

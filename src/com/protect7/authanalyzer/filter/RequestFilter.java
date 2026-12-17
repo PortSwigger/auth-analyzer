@@ -3,12 +3,12 @@ package com.protect7.authanalyzer.filter;
 import java.awt.Color;
 import com.protect7.authanalyzer.gui.util.HintCheckBox;
 import com.protect7.authanalyzer.util.GenericHelper;
-import burp.IBurpExtenderCallbacks;
-import burp.IRequestInfo;
-import burp.IResponseInfo;
+import burp.api.montoya.core.ToolType;
+import burp.api.montoya.http.message.requests.HttpRequest;
+import burp.api.montoya.http.message.responses.HttpResponse;
 
 public abstract class RequestFilter {
-	
+
 	protected HintCheckBox onOffButton = null;
 	protected int amountOfFilteredRequests = 0;
 	protected String[] stringLiterals = null;
@@ -43,8 +43,8 @@ public abstract class RequestFilter {
 		}
 	}
 	
-	public abstract boolean filterRequest(IBurpExtenderCallbacks callbacks, int toolFlag, IRequestInfo requestInfo, IResponseInfo responseInfo);
-
+	public abstract boolean filterRequest(ToolType toolType, HttpRequest request, HttpResponse response);
+	
 	public abstract boolean hasStringLiterals();
 	
 	public String[] getFilterStringLiterals() {
@@ -86,7 +86,7 @@ public abstract class RequestFilter {
 		if (onOffButton != null) {
 			if (hasStringLiterals()) {
 				return "<html>" + getDescription() + "<br><strong><em>"
-						+ GenericHelper.getArrayAsString(getFilterStringLiterals()) + "</em></strong></html>";
+					+ GenericHelper.getArrayAsString(getFilterStringLiterals()) + "</em></strong></html>";
 			} else {
 				return getDescription();
 			}

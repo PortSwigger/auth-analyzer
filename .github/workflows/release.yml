@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build and attach JAR
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Set project version from release tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION=$(echo "$TAG" | sed 's/^[vV]//')
+          mvn -B org.codehaus.mojo:versions-maven-plugin:2.25.3:set -DnewVersion="$VERSION"
+          sed -i -e "s|^ScreenVersion:.*|ScreenVersion: $VERSION|" \
+                 -e "s|^EntryPoint:.*|EntryPoint: target/AuthAnalyzer-$VERSION-jar-with-dependencies.jar|" \
+                 BappManifest.bmf
+
+      - name: Build fat JAR
+        run: mvn -B clean package
+
+      - name: Upload JAR to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$TAG" \
+            target/AuthAnalyzer-*-jar-with-dependencies.jar \
+            --clobber

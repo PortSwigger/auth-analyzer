@@ -6,7 +6,7 @@ import javax.swing.JMenuItem;
 import com.protect7.authanalyzer.gui.dialog.InfoDialog;
 import com.protect7.authanalyzer.gui.dialog.SettingsDialog;
 
-import burp.BurpExtender;
+import burp.AuthAnalyzerExtension;
 
 public class AuthAnalyzerMenu extends JMenu {
 
@@ -15,10 +15,10 @@ public class AuthAnalyzerMenu extends JMenu {
 	public AuthAnalyzerMenu(String name) {
 		super(name);
 		JMenuItem exportSetupMenuItem = new JMenuItem("Export Setup");
-		exportSetupMenuItem.addActionListener(e -> BurpExtender.mainPanel.getConfigurationPanel().saveSetup());
+		exportSetupMenuItem.addActionListener(e -> AuthAnalyzerExtension.mainPanel.getConfigurationPanel().saveSetup());
 		add(exportSetupMenuItem);
 		JMenuItem importSetupMenuItem = new JMenuItem("Import Setup");
-		importSetupMenuItem.addActionListener(e -> BurpExtender.mainPanel.getConfigurationPanel().loadSetup());
+		importSetupMenuItem.addActionListener(e -> AuthAnalyzerExtension.mainPanel.getConfigurationPanel().loadSetup());
 		add(importSetupMenuItem);
 		addSeparator();
 		JMenuItem settingsMenuItem = new JMenuItem("Settings");

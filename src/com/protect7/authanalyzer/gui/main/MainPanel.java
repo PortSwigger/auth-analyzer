@@ -7,7 +7,7 @@ import javax.swing.JSplitPane;
 import javax.swing.border.EmptyBorder;
 import com.protect7.authanalyzer.controller.ContextMenuController;
 
-import burp.BurpExtender;
+import burp.AuthAnalyzerExtension;
 
 public class MainPanel extends JPanel {
 
@@ -26,7 +26,7 @@ public class MainPanel extends JPanel {
 		splitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT, scrollPane, centerPanel);
 		splitPane.setDividerSize(5);
 		add(splitPane, BorderLayout.CENTER);
-		BurpExtender.callbacks.registerContextMenuFactory(new ContextMenuController(configurationPanel));
+		AuthAnalyzerExtension.api.userInterface().registerContextMenuItemsProvider(new ContextMenuController(configurationPanel));
 		configurationPanel.loadAutoStoredData();
 	}
 	

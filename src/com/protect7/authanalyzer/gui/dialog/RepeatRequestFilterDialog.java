@@ -22,10 +22,7 @@ import com.protect7.authanalyzer.gui.main.ConfigurationPanel;
 import com.protect7.authanalyzer.gui.util.HintCheckBox;
 import com.protect7.authanalyzer.gui.util.PlaceholderTextField;
 import com.protect7.authanalyzer.util.GenericHelper;
-import burp.BurpExtender;
-import burp.IHttpRequestResponse;
-import burp.IRequestInfo;
-import burp.IResponseInfo;
+import burp.api.montoya.http.message.HttpRequestResponse;
 
 public class RepeatRequestFilterDialog extends JDialog {
 
@@ -34,7 +31,7 @@ public class RepeatRequestFilterDialog extends JDialog {
 	private String methodsText = "";
 
 	public RepeatRequestFilterDialog(Component parent, ConfigurationPanel configurationPanel,
-			IHttpRequestResponse[] selectedMessages) {
+			HttpRequestResponse[] selectedMessages) {
 		JPanel inputPanel = (JPanel) getContentPane();
 		inputPanel.setLayout(new GridBagLayout());
 		inputPanel.setBorder(new EmptyBorder(10, 10, 10, 10));
@@ -97,7 +94,7 @@ public class RepeatRequestFilterDialog extends JDialog {
 
 			@Override
 			public void actionPerformed(ActionEvent e) {
-				IHttpRequestResponse[] messages = getMessageToRepeat(selectedMessages,
+				HttpRequestResponse[] messages = getMessageToRepeat(selectedMessages,
 						uniqueRequestsCheckbox.isSelected(), withResponseCheckbox.isSelected(),
 						patternTextField.getText().trim(), methodTextField.getText(), contentTypeTextField.getText());
 				GenericHelper.repeatRequests(messages, configurationPanel);
@@ -184,27 +181,26 @@ public class RepeatRequestFilterDialog extends JDialog {
 		}
 	}
 
-	private void updateRepeatButtonText(JButton repeatButton, IHttpRequestResponse[] sourceMessages, boolean onlyUnique,
+	private void updateRepeatButtonText(JButton repeatButton, HttpRequestResponse[] sourceMessages, boolean onlyUnique,
 			boolean onlyWithResponse, String pattern, String methods, String responseCodentTypes) {
 		int length = getMessageToRepeat(sourceMessages, onlyUnique, onlyWithResponse, pattern, methods,
 				responseCodentTypes).length;
 		repeatButton.setText("Repeat Requests (" + length + ")");
 	}
 
-	private IHttpRequestResponse[] getMessageToRepeat(IHttpRequestResponse[] sourceMessages, boolean onlyUnique,
+	private HttpRequestResponse[] getMessageToRepeat(HttpRequestResponse[] sourceMessages, boolean onlyUnique,
 			boolean onlyWithResponse, String pattern, String methods, String responseConentTypes) {
-		ArrayList<IHttpRequestResponse> messages = new ArrayList<>();
+		ArrayList<HttpRequestResponse> messages = new ArrayList<>();
 		HashSet<String> uniqueRequests = new HashSet<String>();
-		for (IHttpRequestResponse message : sourceMessages) {
+		for (HttpRequestResponse message : sourceMessages) {
 			boolean doRepeat = true;
-			if (onlyWithResponse && message.getResponse() == null) {
+			if (onlyWithResponse && message.response() == null) {
 				doRepeat = false;
 			}
 			if (doRepeat && onlyUnique) {
-				String key = message.getHttpService().getHost();
-				if (message.getRequest() != null) {
-					IRequestInfo requestInfo = BurpExtender.callbacks.getHelpers().analyzeRequest(message);
-					key += requestInfo.getMethod() + requestInfo.getUrl().getPath();
+				String key = message.httpService().host();
+				if (message.request() != null) {
+					key += message.request().method() + message.request().pathWithoutQuery();
 				}
 				if (uniqueRequests.contains(key)) {
 					doRepeat = false;
@@ -213,8 +209,8 @@ public class RepeatRequestFilterDialog extends JDialog {
 				}
 			}
 			if (doRepeat && (!pattern.equals("") || !methods.equals(""))) {
-				if (message.getRequest() != null) {
-					String request = new String(message.getRequest());
+				if (message.request() != null) {
+					String request = new String(message.request().toByteArray().getBytes());
 					if (!pattern.equals("")) {
 						if (!request.contains(pattern)) {
 							doRepeat = false;
@@ -236,12 +232,11 @@ public class RepeatRequestFilterDialog extends JDialog {
 				}
 			}
 			if (doRepeat && !responseConentTypes.equals("")) {
-				if(message.getResponse() == null) {
+				if(message.response() == null) {
 					doRepeat = false;
 				}
 				else {
-					IResponseInfo responseInfo = BurpExtender.callbacks.getHelpers().analyzeResponse(message.getResponse());
-					String stateMimeType = responseInfo.getStatedMimeType();
+					String stateMimeType = responseMimeTypeLabel(message.response().statedMimeType());
 					String[] contentTypeSplit = responseConentTypes.split(",");
 					boolean contentTypeInList = false;
 					for (String contentType : contentTypeSplit) {
@@ -259,6 +254,18 @@ public class RepeatRequestFilterDialog extends JDialog {
 				messages.add(message);
 			}
 		}
-		return messages.toArray(new IHttpRequestResponse[messages.size()]);
+		return messages.toArray(new HttpRequestResponse[messages.size()]);
+	}
+
+	private static String responseMimeTypeLabel(burp.api.montoya.http.message.MimeType mimeType) {
+		if (mimeType == null) {
+			return "";
+		}
+		if (mimeType == burp.api.montoya.http.message.MimeType.PLAIN_TEXT) {
+			return "text";
+		}
+		return mimeType.name().toLowerCase();
 	}
 }
+
+

@@ -8,7 +8,6 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.io.File;
 import java.io.FileWriter;
-import java.io.PrintWriter;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -57,7 +56,7 @@ import com.protect7.authanalyzer.gui.util.SessionTabbedPane;
 import com.protect7.authanalyzer.util.CurrentConfig;
 import com.protect7.authanalyzer.util.DataStorageProvider;
 import com.protect7.authanalyzer.util.GenericHelper;
-import burp.BurpExtender;
+import burp.AuthAnalyzerExtension;
 
 public class ConfigurationPanel extends JPanel {
 
@@ -193,7 +192,7 @@ public class ConfigurationPanel extends JPanel {
 				try {
 					startStopButtonPressed();
 				} catch (Exception ex) {
-					ex.printStackTrace(new PrintWriter(BurpExtender.callbacks.getStdout()));
+					AuthAnalyzerExtension.api.logging().logToError(ex);
 				}
 
 			}
@@ -256,7 +255,7 @@ public class ConfigurationPanel extends JPanel {
 				mainPanel.updateDividerLocation();
 			}
 		} catch (Exception e) {
-			BurpExtender.callbacks.printOutput("Can not restore saved Data. Error Message: " + e.getMessage());
+			AuthAnalyzerExtension.api.logging().logToOutput("Can not restore saved Data. Error Message: " + e.getMessage());
 		}
 		if(sessionTabbedPane.getTabCount() == 1) {
 			createSession("user1");
@@ -288,7 +287,7 @@ public class ConfigurationPanel extends JPanel {
 				writer.close();
 				JOptionPane.showMessageDialog(this, "Successfully saved to\n" + file.getAbsolutePath());
 			} catch (Exception e) {
-				BurpExtender.callbacks.printError("Error. Can not write setup to JSON file. " + e.getMessage());
+				AuthAnalyzerExtension.api.logging().logToError("Error. Can not write setup to JSON file. " + e.getMessage());
 				JOptionPane.showMessageDialog(this, "Error.\nCan not write setup to JSON file.");
 			}
 		}
@@ -314,7 +313,7 @@ public class ConfigurationPanel extends JPanel {
 						mainPanel.updateDividerLocation();
 						JOptionPane.showMessageDialog(this, "Setup successfully loaded");
 					} catch (Exception e) {
-						BurpExtender.callbacks.printError("Error. Can not load setup from JSON file. " + e.getMessage());
+						AuthAnalyzerExtension.api.logging().logToError("Error. Can not load setup from JSON file. " + e.getMessage());
 						JOptionPane.showMessageDialog(this, "Error.\nCan not load setup from JSON file.");
 					}
 				}
@@ -514,7 +513,7 @@ public class ConfigurationPanel extends JPanel {
 					try {
 						DataStorageProvider.saveSetup();
 					} catch (Exception e) {
-						BurpExtender.callbacks.printOutput("Can not store setup. Error Message: " + e.getMessage());
+						AuthAnalyzerExtension.api.logging().logToOutput("Can not store setup. Error Message: " + e.getMessage());
 					}
 					
 					for (RequestFilter filter : config.getRequestFilterList()) {
@@ -614,7 +613,7 @@ public class ConfigurationPanel extends JPanel {
 		sessionPanelMap.clear();
 		sessionTabbedPane.removeAll();
 		// Load Sessions
-		JsonArray storedSessionsArray = JsonParser.parseString(jsonString).getAsJsonObject().get("sessions")
+		JsonArray storedSessionsArray = new JsonParser().parse(jsonString).getAsJsonObject().get("sessions")
 				.getAsJsonArray();
 		for (JsonElement sessionEl : storedSessionsArray) {
 			JsonObject sessionObject = sessionEl.getAsJsonObject();
@@ -698,7 +697,7 @@ public class ConfigurationPanel extends JPanel {
 		}
 	
 		// Load Filters
-		JsonArray storedFiltersArray = JsonParser.parseString(jsonString).getAsJsonObject().get("filters")
+		JsonArray storedFiltersArray = new JsonParser().parse(jsonString).getAsJsonObject().get("filters")
 				.getAsJsonArray();
 		for (JsonElement filterEl : storedFiltersArray) {
 			JsonObject filterObject = filterEl.getAsJsonObject();

@@ -1,8 +1,6 @@
 package com.protect7.authanalyzer.util;
 
 import java.io.StringReader;
-import java.io.UnsupportedEncodingException;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,21 +21,24 @@ import com.protect7.authanalyzer.entities.Session;
 import com.protect7.authanalyzer.entities.Token;
 import com.protect7.authanalyzer.entities.TokenLocation;
 import com.protect7.authanalyzer.entities.TokenPriority;
-import burp.BurpExtender;
-import burp.IParameter;
-import burp.IRequestInfo;
+import burp.AuthAnalyzerExtension;
+import burp.api.montoya.http.message.ContentType;
+import burp.api.montoya.http.message.requests.HttpRequest;
+import burp.api.montoya.http.message.params.HttpParameter;
+import burp.api.montoya.http.message.params.HttpParameterType;
+import burp.api.montoya.http.message.params.ParsedHttpParameter;
 
 public class RequestModifHelper {
-	
+
 	public static List<String> getModifiedHeaders(List<String> currentHeaders, Session session) {
 		List<String> headers = currentHeaders;
 		// Check for Parameter Replacement in Path
 		replaceParamInPath(headers, session);
-		
+
 		if(session.isTestCors()) {
 			setOptionsMethod(headers);
 		}
-			
+
 		if(session.isRemoveHeaders()) {
 			String[] headersToRemoveSplit = session.getHeadersToRemove().replace("\r", "").split("\n");
 			Iterator<String> iterator = headers.iterator();
@@ -70,7 +71,7 @@ public class RequestModifHelper {
 		}
 		return headers;
 	}
-	
+
 	private static void replaceParamInPath(List<String> headers, Session session) {
 		int paramIndex = headers.get(0).indexOf("?");
 		String pathHeader;
@@ -131,11 +132,11 @@ public class RequestModifHelper {
 						headers.set(0, pathHeader + appendix);
 					}
 				}
-				
+
 			}
 		}
 	}
-	
+
 	private static void setOptionsMethod(List<String> headers) {
 		int methodIndex = headers.get(0).indexOf(" ");
 		if(methodIndex != -1) {
@@ -143,7 +144,7 @@ public class RequestModifHelper {
 			headers.set(0, header);
 		}
 	}
-	
+
 	private static ArrayList<String> getHeaderToReplaceList(Session session) {
 		HashMap<String, String> headerToReplaceMap = new HashMap<String, String>();
 		String[] headersToReplace = session.getHeadersToReplace().replace("\r", "").split("\n");
@@ -153,7 +154,7 @@ public class RequestModifHelper {
 				headerToReplaceMap.put(headerKeyValuePair[0], headerToReplace);
 			}
 		}
-		
+
 		for (String headerToReplace : headersToReplace) {
 			String[] headerKeyValuePair = headerToReplace.split(":");
 			if (headerKeyValuePair.length > 1) {
@@ -161,12 +162,12 @@ public class RequestModifHelper {
 				for (Token token : session.getTokens()) {
 					if (headerToReplace.contains(token.getHeaderInsertionPointName())) {
 						int startIndex = headerToReplace.indexOf(token.getHeaderInsertionPointName());
-						int endIndex = headerToReplace.indexOf(Globals.INSERTION_POINT_IDENTIFIER, startIndex + Globals.INSERTION_POINT_IDENTIFIER.length()) 
+						int endIndex = headerToReplace.indexOf(Globals.INSERTION_POINT_IDENTIFIER, startIndex + Globals.INSERTION_POINT_IDENTIFIER.length())
 								+ Globals.INSERTION_POINT_IDENTIFIER.length();
 						if (startIndex != -1 && endIndex != -1) {
 							if (token.getValue() != null) {
 								headerToReplace = headerToReplace.substring(0, startIndex)
-										+ token.getValue() + headerToReplace.substring(endIndex);
+									+ token.getValue() + headerToReplace.substring(endIndex);
 								headerToReplaceMap.put(headerKey, headerToReplace);
 							}
 						}
@@ -183,83 +184,85 @@ public class RequestModifHelper {
 		}
 		return headerToReplaceList;
 	}
-	
-	public static byte[] getModifiedRequest(byte[] originalRequest, Session session, TokenPriority tokenPriority) {
-		IRequestInfo originalRequestInfo = BurpExtender.callbacks.getHelpers().analyzeRequest(originalRequest);
-		byte[] modifiedRequest = applyMatchesAndReplaces(session, originalRequest);
+
+	public static HttpRequest getModifiedRequest(HttpRequest originalRequest, Session session, TokenPriority tokenPriority) {
+		List<ParsedHttpParameter> originalParameters = originalRequest.parameters();
+		String raw = applyMatchesAndReplaces(session, originalRequest);
+		HttpRequest request = raw == null ? originalRequest
+				: HttpRequest.httpRequest(originalRequest.httpService(),
+						burp.api.montoya.core.ByteArray.byteArray(raw.getBytes(StandardCharsets.UTF_8)));
 		for (Token token : session.getTokens()) {
 			if (token.getValue() != null || token.isRemove() || token.isPromptForInput()) {
-				modifiedRequest = getModifiedRequest(modifiedRequest, originalRequestInfo, session, token, tokenPriority);
+				request = getModifiedRequest(request, originalParameters, session, token, tokenPriority);
 			}
 		}
-		return modifiedRequest;
+		return request;
 	}
-	
-	private static byte[] applyMatchesAndReplaces(Session session, byte[] request) {
+
+	private static String applyMatchesAndReplaces(Session session, HttpRequest request) {
 		if(session.getMatchAndReplaceList().size() > 0) {
 			try {
-				String requestAsString = new String(request);
+				String requestAsString = request.toString();
 				for(MatchAndReplace matchAndReplace : session.getMatchAndReplaceList()) {
 					int endIndex = requestAsString.indexOf(matchAndReplace.getMatch());
 					while(endIndex != -1) {
-						requestAsString = requestAsString.substring(0, endIndex) + matchAndReplace.getReplace() 
+						requestAsString = requestAsString.substring(0, endIndex) + matchAndReplace.getReplace()
 						+ requestAsString.substring(endIndex + matchAndReplace.getMatch().length(), requestAsString.length());
 						endIndex = requestAsString.indexOf(matchAndReplace.getMatch(), endIndex);
 					}
 				}
-				return requestAsString.getBytes();
+				return requestAsString;
 			}
 			catch (Exception e) {
-				BurpExtender.callbacks.printError("Cannot apply match and replaces");
+				AuthAnalyzerExtension.api.logging().logToError("Cannot apply match and replaces");
 			}
-		}	
-		return request; 
+		}
+		return null;
 	}
-	
-	private static byte[] getModifiedRequest(byte[] request, IRequestInfo originalRequestInfo, Session session, Token token, TokenPriority tokenPriority) {
-		byte[] modifiedRequest = request;
+
+	private static HttpRequest getModifiedRequest(HttpRequest request, List<ParsedHttpParameter> originalParameters, Session session, Token token, TokenPriority tokenPriority) {
+		HttpRequest modifiedRequest = request;
 		boolean tokenExists = false;
-		for (IParameter parameter : originalRequestInfo.getParameters()) {
+		for (ParsedHttpParameter parameter : originalParameters) {
 			// check if alias
 			boolean isAlias = false;
 			String[] aliases = token.getAliases().split(",");
 			for(String alias : aliases){
-				if(parameter.getName().equals(alias.trim())){
+				if(parameter.name().equals(alias.trim())){
 					isAlias = true;
 					break;
 				}
 			}
 
 			//Wildcard Replace for standard GET and POST if token name equals '*' and has static replace
-			if(token.getName().equals("*") && token.isStaticValue() && (parameter.getType() == IParameter.PARAM_URL || parameter.getType() == IParameter.PARAM_BODY)) {
-				IParameter modifiedParameter = BurpExtender.callbacks.getHelpers().buildParameter(parameter.getName(),
-						token.getValue(), parameter.getType());
-				modifiedRequest = BurpExtender.callbacks.getHelpers().updateParameter(modifiedRequest,
-						modifiedParameter);
+			if(token.getName().equals("*") && token.isStaticValue() && (parameter.type() == HttpParameterType.URL || parameter.type() == HttpParameterType.BODY)) {
+				HttpParameter modifiedParameter = HttpParameter.parameter(parameter.name(),
+						token.getValue(), parameter.type());
+				modifiedRequest = modifiedRequest.withUpdatedParameters(modifiedParameter);
 			}
 			//Continue with standard procedure
-			if (parameter.getName().equals(token.getName()) || parameter.getName().equals(token.getUrlEncodedName()) ||
-					(!token.isCaseSensitiveTokenName() && parameter.getName().toLowerCase().equals(token.getName().toLowerCase())) || isAlias) {
+			if (parameter.name().equals(token.getName()) || parameter.name().equals(token.getUrlEncodedName()) ||
+					(!token.isCaseSensitiveTokenName() && parameter.name().toLowerCase().equals(token.getName().toLowerCase())) || isAlias) {
 				tokenExists = true;
 				String paramLocation = null;
 				// Helper can only handle URL, COOKIE and BODY Parameters
-				if (parameter.getType() == IParameter.PARAM_URL) {
+				if (parameter.type() == HttpParameterType.URL) {
 					if(token.doReplaceAtLocation(TokenLocation.URL)) {
 						paramLocation = "URL";
 					}
 				}
-				if (parameter.getType() == IParameter.PARAM_COOKIE) {
+				if (parameter.type() == HttpParameterType.COOKIE) {
 					if(token.doReplaceAtLocation(TokenLocation.COOKIE)) {
 						paramLocation = "Cookie";
 					}
 				}
-				if (parameter.getType() == IParameter.PARAM_BODY) {
+				if (parameter.type() == HttpParameterType.BODY) {
 					if(token.doReplaceAtLocation(TokenLocation.BODY)) {
 						paramLocation = "Body";
 					}
 				}
 				// Handle JSON as well (self implemented --> Burp API update parameter does not work for JSON)
-				if (parameter.getType() == IParameter.PARAM_JSON) {
+				if (parameter.type() == HttpParameterType.JSON) {
 					if(token.doReplaceAtLocation(TokenLocation.JSON)) {
 						paramLocation = "Json";
 					}
@@ -275,21 +278,20 @@ public class RequestModifHelper {
 						session.getStatusPanel().updateTokenStatus(token);
 					}
 					if (token.isRemove()) {
-						if (parameter.getType() == IParameter.PARAM_JSON) {
-							modifiedRequest = getModifiedJsonRequest(request, originalRequestInfo, token);
+						if (parameter.type() == HttpParameterType.JSON) {
+							modifiedRequest = getModifiedJsonRequest(request, token);
 						} else {
-							modifiedRequest = BurpExtender.callbacks.getHelpers().removeParameter(modifiedRequest, parameter);
+							modifiedRequest = modifiedRequest.withRemovedParameters(parameter);
 						}
 					} else if (token.getValue() != null) {
 						tokenPriority.setPriority(tokenPriority.getPriority() + 1);
-						if (parameter.getType() == IParameter.PARAM_JSON) {
-							modifiedRequest = getModifiedJsonRequest(request, originalRequestInfo, token);
+						if (parameter.type() == HttpParameterType.JSON) {
+							modifiedRequest = getModifiedJsonRequest(request, token);
 						} else {
 							String parameterValue = token.getValue();
-							IParameter modifiedParameter = BurpExtender.callbacks.getHelpers().buildParameter(parameter.getName(),
-									parameterValue, parameter.getType());
-							modifiedRequest = BurpExtender.callbacks.getHelpers().updateParameter(modifiedRequest,
-									modifiedParameter);
+							HttpParameter modifiedParameter = HttpParameter.parameter(parameter.name(),
+									parameterValue, parameter.type());
+							modifiedRequest = modifiedRequest.withUpdatedParameters(modifiedParameter);
 						}
 					}
 				}
@@ -297,37 +299,36 @@ public class RequestModifHelper {
 		}
 		if(!tokenExists && token.isAddIfNotExists()) {
 			//Check type
-			byte requestType = originalRequestInfo.getContentType();
-			Byte parameterType = IParameter.PARAM_URL;
-			if(requestType == IRequestInfo.CONTENT_TYPE_NONE || requestType == IRequestInfo.CONTENT_TYPE_UNKNOWN) {
-				parameterType = IParameter.PARAM_URL;
+			ContentType requestType = request.contentType();
+			HttpParameterType parameterType = HttpParameterType.URL;
+			if(requestType == ContentType.NONE || requestType == ContentType.UNKNOWN) {
+				parameterType = HttpParameterType.URL;
 			}
-			else if(requestType == IRequestInfo.CONTENT_TYPE_MULTIPART || requestType == IRequestInfo.CONTENT_TYPE_URL_ENCODED) {
-				parameterType = IParameter.PARAM_BODY;
+			else if(requestType == ContentType.MULTIPART || requestType == ContentType.URL_ENCODED) {
+				parameterType = HttpParameterType.BODY;
 			}
-			else if(requestType == IRequestInfo.CONTENT_TYPE_JSON) {
-				return getModifiedJsonRequest(modifiedRequest, originalRequestInfo, token);
+			else if(requestType == ContentType.JSON) {
+				return getModifiedJsonRequest(modifiedRequest, token);
 			}
-			IParameter newParameter = BurpExtender.callbacks.getHelpers().buildParameter(token.getUrlEncodedName(),
+			HttpParameter newParameter = HttpParameter.parameter(token.getUrlEncodedName(),
 					token.getValue(), parameterType);
-			modifiedRequest = BurpExtender.callbacks.getHelpers().addParameter(modifiedRequest, newParameter);
+			modifiedRequest = modifiedRequest.withAddedParameters(newParameter);
 		}
 		return modifiedRequest;
 	}
-	
-	private static byte[] getModifiedJsonRequest(byte[] request, IRequestInfo originalRequestInfo, Token token) {
+
+	private static HttpRequest getModifiedJsonRequest(HttpRequest request, Token token) {
 		if (!token.isRemove() && token.getValue() == null) {
 			return request;
 		}
 		JsonElement jsonElement = null;
 		try {
-			String bodyAsString = new String(
-					Arrays.copyOfRange(request, originalRequestInfo.getBodyOffset(), request.length));
+			String bodyAsString = request.bodyToString();
 			JsonReader reader = new JsonReader(new StringReader(bodyAsString));
 			reader.setLenient(true);
-			jsonElement = JsonParser.parseReader(reader);
+			jsonElement = new JsonParser().parse(reader);
 		} catch (Exception e) {
-			BurpExtender.callbacks.printError("Can not parse JSON Request Body. Error Message: " + e.getMessage());
+			AuthAnalyzerExtension.api.logging().logToError("Can not parse JSON Request Body. Error Message: " + e.getMessage());
 			return request;
 		}
 		boolean modified = modifyJsonTokenValue(jsonElement, token);
@@ -335,16 +336,9 @@ public class RequestModifHelper {
 			addJsonToken(jsonElement, token);
 		}
 		String jsonBody = jsonElement.toString();
-		List<String> headers = originalRequestInfo.getHeaders();
-		for (int i = 0; i < headers.size(); i++) {
-			if (headers.get(i).startsWith("Content-Length:")) {
-				headers.set(i, "Content-Length: " + jsonBody.length());
-			}
-		}
-		byte[] modifiedRequest = BurpExtender.callbacks.getHelpers().buildHttpMessage(headers, jsonBody.getBytes());
-		return modifiedRequest;
+		return request.withBody(jsonBody);
 	}
-	
+
 	private static boolean modifyJsonTokenValue(JsonElement jsonElement, Token token) {
 		if (jsonElement.isJsonObject()) {
 			JsonObject jsonObject = jsonElement.getAsJsonObject();
@@ -355,7 +349,7 @@ public class RequestModifHelper {
 					modifyJsonTokenValue(entry.getValue(), token);
 				}
 				if (entry.getValue().isJsonPrimitive()) {
-					if (entry.getKey().equals(token.getName()) || 
+					if (entry.getKey().equals(token.getName()) ||
 							(!token.isCaseSensitiveTokenName() && entry.getKey().toLowerCase().equals(token.getName().toLowerCase()))) {
 						if (token.isRemove()) {
 							jsonObject.remove(entry.getKey());
@@ -376,13 +370,13 @@ public class RequestModifHelper {
 		}
 		return false;
 	}
-	
+
 	private static void addJsonToken(JsonElement jsonElement, Token token) {
 		if (jsonElement.isJsonObject()) {
 			putJsonValue(jsonElement.getAsJsonObject(), token.getName(), token);
 		}
 	}
-	
+
 	private static void putJsonValue(JsonObject jsonObject, String key, Token token) {
 		if(token.getValue().toLowerCase().equals("true") || token.getValue().toLowerCase().equals("false")) {
 			jsonObject.addProperty(key, Boolean.parseBoolean(token.getValue().toLowerCase()));
@@ -397,7 +391,7 @@ public class RequestModifHelper {
 			jsonObject.addProperty(key, token.getValue());
 		}
 	}
-	
+
 	private static boolean isInt(String value) {
 		try {
 			Integer.parseInt(value);

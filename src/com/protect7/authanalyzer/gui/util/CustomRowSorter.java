@@ -47,8 +47,8 @@ public class CustomRowSorter extends TableRowSorter<RequestTableModel> {
 							int id = Integer.parseInt(entry.getStringValue(0));
 							for (Session session : CurrentConfig.getCurrentConfig().getSessions()) {
 								AnalyzerRequestResponse analyzerRequestResponse = session.getRequestResponseMap().get(id);
-								if(analyzerRequestResponse.getRequestResponse().getRequest() != null) {
-									String response = new String(analyzerRequestResponse.getRequestResponse().getRequest());
+								if(analyzerRequestResponse.getRequestResponse().request() != null) {
+									String response = new String(analyzerRequestResponse.getRequestResponse().request().toByteArray().getBytes());
 									boolean contained = response.contains(filterText.getText());
 									if((contained && !negativeSearch.isSelected()) || (!contained && negativeSearch.isSelected())) {
 										doShow = true;
@@ -66,8 +66,8 @@ public class CustomRowSorter extends TableRowSorter<RequestTableModel> {
 							int id = Integer.parseInt(entry.getStringValue(0));
 							for (Session session : CurrentConfig.getCurrentConfig().getSessions()) {
 								AnalyzerRequestResponse analyzerRequestResponse = session.getRequestResponseMap().get(id);
-								if(analyzerRequestResponse.getRequestResponse().getResponse() != null) {
-									String response = new String(analyzerRequestResponse.getRequestResponse().getResponse());
+								if(analyzerRequestResponse.getRequestResponse().response() != null) {
+									String response = new String(analyzerRequestResponse.getRequestResponse().response().toByteArray().getBytes());
 									boolean contained = response.contains(filterText.getText());
 									if((contained && !negativeSearch.isSelected()) || (!contained && negativeSearch.isSelected())) {
 										doShow = true;

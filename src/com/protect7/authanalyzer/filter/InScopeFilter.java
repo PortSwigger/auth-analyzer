@@ -1,8 +1,9 @@
 package com.protect7.authanalyzer.filter;
 
-import burp.IBurpExtenderCallbacks;
-import burp.IRequestInfo;
-import burp.IResponseInfo;
+import burp.api.montoya.core.ToolType;
+import burp.api.montoya.http.message.requests.HttpRequest;
+import burp.api.montoya.http.message.responses.HttpResponse;
+import burp.AuthAnalyzerExtension;
 
 public class InScopeFilter extends RequestFilter {
 
@@ -11,9 +12,8 @@ public class InScopeFilter extends RequestFilter {
 	}
 
 	@Override
-	public boolean filterRequest(IBurpExtenderCallbacks callbacks, int toolFlag, IRequestInfo requestInfo,
-			IResponseInfo responseInfo) {
-		if (onOffButton.isSelected() && !callbacks.isInScope(requestInfo.getUrl())) {
+	public boolean filterRequest(ToolType toolType, HttpRequest request, HttpResponse response) {
+		if (onOffButton.isSelected() && !AuthAnalyzerExtension.api.scope().isInScope(request.url())) {
 			incrementFiltered();
 			return true;
 		}

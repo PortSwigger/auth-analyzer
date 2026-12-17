@@ -9,8 +9,8 @@ import com.protect7.authanalyzer.entities.Token;
 import com.protect7.authanalyzer.filter.RequestFilter;
 import com.protect7.authanalyzer.gui.util.RequestTableModel;
 
-import burp.BurpExtender;
-import burp.IHttpRequestResponse;
+import burp.AuthAnalyzerExtension;
+import burp.api.montoya.http.message.HttpRequestResponse;
 
 public class CurrentConfig {
 
@@ -34,11 +34,11 @@ public class CurrentConfig {
 	private CurrentConfig() {
 	}
 	
-	public void performAuthAnalyzerRequest(IHttpRequestResponse messageInfo) {
+	public void performAuthAnalyzerRequest(HttpRequestResponse messageInfo) {
 		analyzerThreadExecutor.execute(new Runnable() {				
 			@Override
 			public void run() {
-				BurpExtender.mainPanel.getCenterPanel().updateAmountOfPendingRequests(
+				AuthAnalyzerExtension.mainPanel.getCenterPanel().updateAmountOfPendingRequests(
 						analyzerThreadExecutor.getQueue().size());
 				getRequestController().analyze(messageInfo);
 				try {
@@ -48,7 +48,7 @@ public class CurrentConfig {
 				}
 			}
 		});
-		BurpExtender.mainPanel.getCenterPanel().updateAmountOfPendingRequests(
+		AuthAnalyzerExtension.mainPanel.getCenterPanel().updateAmountOfPendingRequests(
 				analyzerThreadExecutor.getQueue().size());
 	}
 	
@@ -81,7 +81,7 @@ public class CurrentConfig {
 		}
 		else {
 			analyzerThreadExecutor.shutdownNow();
-			BurpExtender.mainPanel.getCenterPanel().updateAmountOfPendingRequests(0);
+			AuthAnalyzerExtension.mainPanel.getCenterPanel().updateAmountOfPendingRequests(0);
 		}
 		this.running = running;
 	}

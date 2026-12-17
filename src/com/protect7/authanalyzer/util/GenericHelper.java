@@ -9,18 +9,16 @@ import java.awt.event.ActionListener;
 import javax.swing.JFrame;
 import javax.swing.JTabbedPane;
 import javax.swing.Timer;
+import burp.AuthAnalyzerExtension;
+import burp.api.montoya.core.ToolType;
+import burp.api.montoya.http.message.HttpRequestResponse;
 import com.protect7.authanalyzer.filter.RequestFilter;
 import com.protect7.authanalyzer.gui.main.ConfigurationPanel;
 import com.protect7.authanalyzer.util.Setting.Item;
-import burp.BurpExtender;
-import burp.IBurpExtenderCallbacks;
-import burp.IHttpRequestResponse;
-import burp.IRequestInfo;
-import burp.IResponseInfo;
 
 public class GenericHelper {
-	
-	public static void repeatRequests(IHttpRequestResponse[] messages, ConfigurationPanel configurationPanel) {
+
+	public static void repeatRequests(HttpRequestResponse[] messages, ConfigurationPanel configurationPanel) {
 		if(configurationPanel.isPaused()) {
 			configurationPanel.pauseButtonPressed();
 		}
@@ -29,17 +27,13 @@ public class GenericHelper {
 		}
 		if(CurrentConfig.getCurrentConfig().isRunning()) {
 			boolean applyFilters = Setting.getValueAsBoolean(Item.APPLY_FILTER_ON_MANUAL_REPEAT);
-			for(IHttpRequestResponse message : messages) {
+			for(HttpRequestResponse message : messages) {
 				boolean isFiltered = false;
 				if(applyFilters) {
-					IRequestInfo requestInfo = BurpExtender.callbacks.getHelpers().analyzeRequest(message);
-					IResponseInfo responseInfo = null;
-					if(message.getResponse() != null) {
-						responseInfo = BurpExtender.callbacks.getHelpers().analyzeResponse(message.getResponse());
-					}
+					HttpRequestResponse msg = message;
 					for(int i=0; i<CurrentConfig.getCurrentConfig().getRequestFilterList().size(); i++) {
 						RequestFilter filter = CurrentConfig.getCurrentConfig().getRequestFilterAt(i);
-						if(filter.filterRequest(BurpExtender.callbacks, IBurpExtenderCallbacks.TOOL_PROXY, requestInfo, responseInfo)) {
+						if(filter.filterRequest(ToolType.PROXY, msg.request(), msg.response())) {
 							isFiltered = true;
 							break;
 						}
@@ -51,13 +45,13 @@ public class GenericHelper {
 			}
 		}
 	}
-	
+
 	public static void uiUpdateAnimation(Component component, Color animationColor) {
 		Color foregroundColor = component.getForeground();
 		if(component != null && foregroundColor != null && foregroundColor.getRGB() != animationColor.getRGB()) {
 			component.setForeground(animationColor);
 			Timer timer = new Timer(5000, new ActionListener() {
-				
+
 				@Override
 				public void actionPerformed(ActionEvent e) {
 					component.setForeground(foregroundColor);
@@ -67,10 +61,10 @@ public class GenericHelper {
 			timer.start();
 		}
 	}
-	
+
 	public static void animateBurpExtensionTab() {
-		if(BurpExtender.mainPanel.getParent() != null && BurpExtender.mainPanel.getParent() instanceof JTabbedPane) {
-			JTabbedPane burpTabbedPane = (JTabbedPane) BurpExtender.mainPanel.getParent();
+		if(AuthAnalyzerExtension.mainPanel.getParent() != null && AuthAnalyzerExtension.mainPanel.getParent() instanceof JTabbedPane) {
+			JTabbedPane burpTabbedPane = (JTabbedPane) AuthAnalyzerExtension.mainPanel.getParent();
 			for(int i=0; i<burpTabbedPane.getTabCount(); i++) {
 				if(burpTabbedPane.getTitleAt(i).equals(Globals.EXTENSION_NAME)) {
 					Color animationColor = new Color(240, 110, 0);
@@ -89,11 +83,11 @@ public class GenericHelper {
 			}
 		}
 	}
-	
+
 	public static Color getErrorBgColor() {
 		return new Color(255, 102, 102);
 	}
-	
+
 	public static String getArrayAsString(String[] array) {
 		String arrayAsString = "";
 		if (array != null) {
@@ -107,7 +101,7 @@ public class GenericHelper {
 		}
 		return arrayAsString;
 	}
-	
+
 	public static JFrame getBurpFrame() {
         for (Frame f : Frame.getFrames()) {
             if (f.isVisible() && f.getTitle().startsWith(("Burp Suite"))) {
